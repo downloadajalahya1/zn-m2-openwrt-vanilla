@@ -53,19 +53,57 @@ jobs:
       - name: Clone official OpenWrt v25.12.7
         run: git clone --depth=1 "$REPO_URL" -b "$OPENWRT_TAG" openwrt
 
+      - name: Restore toolchain and LLVM cache
+        id: tc-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /opt/toolchain-cache
+          key: v3-fast-25.12.7-tc-llvm-v1
+
       - name: Download pre-compiled toolchain and LLVM BPF
         run: |
-          mkdir -p /opt/toolchain
-          echo "Downloading ${TOOLCHAIN_FILE}..."
-          curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o "$TOOLCHAIN_FILE" "${BASE_URL}/${TOOLCHAIN_FILE}"
-          tar --zstd -xf "$TOOLCHAIN_FILE" -C /opt/toolchain --strip-components=2 --wildcards "*/toolchain-aarch64_cortex-a53_gcc-*"
-          rm -f "$TOOLCHAIN_FILE"
+          mkdir -p /opt/toolchain /opt/toolchain-cache
+          REL_PATH="releases/${OPENWRT_VER}/targets/${TARGET_PATH}"
+          MIRRORS=(
+            "https://ftp.halifax.rwth-aachen.de/openwrt/${REL_PATH}"
+            "https://openwrt.mirror.garr.it/openwrt/${REL_PATH}"
+            "https://mirror.sjtu.edu.cn/openwrt/${REL_PATH}"
+            "https://downloads.openwrt.org/${REL_PATH}"
+          )
+          download_file() {
+            local fname="$1"
+            local dest="/opt/toolchain-cache/${fname}"
+            if [ -s "$dest" ]; then
+              echo "Using cached ${fname}"
+              return 0
+            fi
+            for base in "${MIRRORS[@]}"; do
+              echo "Trying ${base}/${fname}..."
+              if curl -fSL --http1.1 --connect-timeout 15 --speed-limit 51200 --speed-time 15 --max-time 180 -o "${dest}.part" "${base}/${fname}"; then
+                mv "${dest}.part" "$dest"
+                echo "Downloaded ${fname} from ${base}"
+                return 0
+              fi
+              rm -f "${dest}.part"
+              echo "Mirror failed or stalled, trying next..."
+            done
+            echo "ERROR: failed to download ${fname} from all mirrors"
+            return 1
+          }
+
+          download_file "$TOOLCHAIN_FILE"
+          tar --zstd -xf "/opt/toolchain-cache/${TOOLCHAIN_FILE}" -C /opt/toolchain --strip-components=2 --wildcards "*/toolchain-aarch64_cortex-a53_gcc-*"
           ls -la /opt/toolchain/bin | head -n 10
 
-          echo "Downloading ${LLVM_FILE}..."
-          curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o "$LLVM_FILE" "${BASE_URL}/${LLVM_FILE}"
-          tar --zstd -xf "$LLVM_FILE" -C ./openwrt
-          rm -f "$LLVM_FILE"
+          download_file "$LLVM_FILE"
+          tar --zstd -xf "/opt/toolchain-cache/${LLVM_FILE}" -C ./openwrt
+
+      - name: Save toolchain and LLVM cache
+        if: steps.tc-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /opt/toolchain-cache
+          key: v3-fast-25.12.7-tc-llvm-v1
 
       - name: Port headless ZN-M2 DTS and patch target
         working-directory: openwrt
