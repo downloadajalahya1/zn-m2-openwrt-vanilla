@@ -72,8 +72,11 @@ jobs:
           bash "$GITHUB_WORKSPACE/scripts/v2/diy-part2.sh"
           make defconfig
           echo "=== Verifying excluded packages are NOT =y ==="
-          if grep -E '^CONFIG_PACKAGE_(ath11k-firmware|ipq-wifi|nss-firmware|nss-eip-firmware|kmod-ath11k|kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-crypto|kmod-nss-ifb|kmod-usb|wpad|hostapd|autocore|automount|cpufreq|luci-app-cpufreq|e2fsprogs|f2fs-tools|losetup).*=y$' .config; then
+          grep -E '^CONFIG_PACKAGE_(qca-nss|kmod-qca|ath11k|kmod-usb|default-settings|wpad|autocore|automount|block-mount|cpufreq).*=y$' .config || true
+          echo "--- Checking forbidden patterns ---"
+          if grep -E '^CONFIG_PACKAGE_(ath11k-firmware|ipq-wifi|nss-firmware|nss-eip-firmware|kmod-ath11k|kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-crypto|kmod-nss-ifb|kmod-usb|wpad|hostapd|autocore|automount|default-settings|cpufreq|luci-app-cpufreq|e2fsprogs|f2fs-tools|losetup).*=y$' .config; then
             echo "ERROR: excluded package is enabled as =y"
+            grep -nE 'qca-nss-ecm|default-settings' .config tmp/.config-target.in 2>/dev/null || true
             exit 1
           fi
           echo "Excluded package check passed."

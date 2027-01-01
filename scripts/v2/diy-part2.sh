@@ -108,7 +108,23 @@ rel = rel_path.read_text()
 rel = re.sub(r"DISTRIB_DESCRIPTION=.*", "DISTRIB_DESCRIPTION='OpenWrt ZN-M2 Vanilla 6.12'", rel)
 rel_path.write_text(rel)
 print("Patched", rel_path)
+
+# 8. Strip default-settings-chn and block-mount from include/target.mk DEFAULT_PACKAGES.tweak
+tmk_path = pathlib.Path("include/target.mk")
+tmk = tmk_path.read_text()
+tmk_new = re.sub(
+    r"DEFAULT_PACKAGES\.tweak:=\\(?:\n\t.*)+",
+    "DEFAULT_PACKAGES.tweak:=\\\n\tluciconf_placeholder",
+    tmk,
+)
+if tmk_new != tmk:
+    tmk_new = tmk_new.replace("luciconf_placeholder", "luci")
+    tmk_path.write_text(tmk_new)
+    print("Patched", tmk_path)
 PY
+
+# Clear cached targetinfo so make defconfig re-reads our patched Makefiles/target.mk
+rm -rf tmp/
 
 # 8. Add first-boot uci-defaults for self-hosted APK core/kmods feed, ImmortalWrt 25.12 user-space feeds, NTP, and vanilla LuCI
 mkdir -p files/etc/uci-defaults
