@@ -60,6 +60,8 @@ new_block = (
     "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
     "\t\t$(KERNEL_MAKE) olddefconfig; \\\n"
     "\t}\n"
+    "\tfind $(LINUX_DIR)/drivers $(LINUX_DIR)/fs $(LINUX_DIR)/net $(LINUX_DIR)/sound -name Makefile -exec sed -i -E 's/(^|[[:space:]])-Werror(=[a-zA-Z0-9_-]+)?/\\1/g' {} +; \\\n"
+    "\tsed -i -E 's/(^|[[:space:]])-Werror(=[a-zA-Z0-9_-]+)?/\\1/g' $(LINUX_DIR)/Makefile\n"
     "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
     "\tgrep '=[ym]' $(LINUX_DIR)/.config | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
 )
@@ -67,12 +69,16 @@ assert old_block in kd, f"Expected Kernel/Configure/Default block not found in {
 kd_path.write_text(kd.replace(old_block, new_block, 1))
 print("Patched", kd_path)
 
-# 6. Disable unused Qualcomm MSM HDMI/DRM driver (triggers GCC 7.5 -Werror=int-in-bool-context in linux-4.4.60)
+# 6. Disable unused Qualcomm MSM HDMI/DRM and legacy ISDN drivers in linux-4.4.60
 cfg44_path = pathlib.Path("target/linux/ipq60xx/config-4.4")
 cfg44 = cfg44_path.read_text()
-if "CONFIG_DRM_MSM" not in cfg44:
-    cfg44_path.write_text(cfg44.rstrip() + "\n# CONFIG_DRM_MSM is not set\n")
-    print("Disabled CONFIG_DRM_MSM in", cfg44_path)
+extra = ""
+for sym in ("CONFIG_DRM_MSM", "CONFIG_ISDN"):
+    if sym not in cfg44:
+        extra += f"# {sym} is not set\n"
+if extra:
+    cfg44_path.write_text(cfg44.rstrip() + "\n" + extra)
+    print("Updated", cfg44_path, "with:\n" + extra.strip())
 PY
 
 # 5. Add first-boot uci-defaults for self-hosted core/kmods feed, compatible user-space feeds, NTP, and vanilla LuCI

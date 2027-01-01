@@ -93,7 +93,7 @@ jobs:
 
           download_file "$TOOLCHAIN_FILE"
           tar --zstd -xf "/opt/toolchain-cache/${TOOLCHAIN_FILE}" -C /opt/toolchain --strip-components=2 --wildcards "*/toolchain-aarch64_cortex-a53_gcc-*"
-          ls -la /opt/toolchain/bin | head -n 10
+          ls -la /opt/toolchain/bin | sed -n '1,10p'
 
           download_file "$LLVM_FILE"
           tar --zstd -xf "/opt/toolchain-cache/${LLVM_FILE}" -C ./openwrt
