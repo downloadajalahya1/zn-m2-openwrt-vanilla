@@ -123,6 +123,11 @@ if tmk_new != tmk:
     print("Patched", tmk_path)
 PY
 
+# Print any reference to qca-nss-ecm for transparency, then uninstall it so Kconfig cannot force it into the no-NSS image
+echo "=== References to qca-nss-ecm before uninstall ==="
+grep -rn 'kmod-qca-nss-ecm' package/ target/ include/ config/ scripts/ feeds/nss_packages/ 2>/dev/null | head -n 40 || true
+./scripts/feeds uninstall qca-nss-ecm || true
+
 # Clear cached targetinfo so make defconfig re-reads our patched Makefiles/target.mk
 rm -rf tmp/
 
