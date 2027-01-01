@@ -239,6 +239,7 @@ jobs:
           grep -E '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_zn_m2=y$' .config
           grep -E '^CONFIG_EXTERNAL_TOOLCHAIN=y$' .config
           grep -E '^CONFIG_ALL_KMODS=y$' .config
+          grep -E '^CONFIG_IB=y$' .config
           if grep -E '^CONFIG_PACKAGE_(ath11k-firmware|ipq-wifi|kmod-ath11k|kmod-usb|wpad|hostapd|e2fsprogs|losetup|kmod-fs-ext4).*=y$' .config; then
             echo "ERROR: excluded package enabled as =y in image"
             exit 1
