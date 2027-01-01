@@ -72,8 +72,9 @@ jobs:
           fi
           echo "Excluded package check passed."
 
-      - name: Cache downloaded sources
-        uses: actions/cache@v4
+      - name: Restore downloaded sources cache
+        id: dl-cache
+        uses: actions/cache/restore@v4
         with:
           path: /workdir/openwrt/dl
           key: v1-dl-${{ hashFiles('config/v1-zn-m2.config', 'scripts/v1/**') }}
@@ -86,11 +87,18 @@ jobs:
           make download -j8
           find dl -size -1024c -exec rm -f {} \;
 
+      - name: Save downloaded sources cache
+        if: steps.dl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /workdir/openwrt/dl
+          key: v1-dl-${{ hashFiles('config/v1-zn-m2.config', 'scripts/v1/**') }}
+
       - name: Compile firmware and all kmods
         working-directory: openwrt
         run: |
           echo "Compiling with $(nproc) threads..."
-          make -j"$(nproc)" IGNORE_ERRORS=m || make -j1 V=s IGNORE_ERRORS=m
+          make -j"$(nproc)" IGNORE_ERRORS=m KCFLAGS="-Wno-error" || make -j1 V=s IGNORE_ERRORS=m KCFLAGS="-Wno-error"
 
       - name: Verify build outputs
         working-directory: openwrt

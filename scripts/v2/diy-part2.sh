@@ -121,6 +121,31 @@ if tmk_new != tmk:
     tmk_new = tmk_new.replace("luciconf_placeholder", "luci")
     tmk_path.write_text(tmk_new)
     print("Patched", tmk_path)
+
+# 9. Run kernel olddefconfig during Kernel/Configure/Default so CONFIG_ALL_KMODS=y and
+#    uninstalled qca-nss-ecm never abort syncconfig on (NEW) symbols (e.g. NF_CONNTRACK_DSCPREMARK_EXT).
+kd_path = pathlib.Path("include/kernel-defaults.mk")
+kd = kd_path.read_text()
+old_block = (
+    "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+    "\t}\n"
+    "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) $(if $(findstring uml,$(BOARD)),ARCH=$(ARCH)) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+    "\tgrep '=[ym]' $(LINUX_DIR)/.config.set | LC_ALL=C sort | $(MKHASH) md5 > $(LINUX_DIR)/.vermagic"
+)
+new_block = (
+    "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+    "\t\t$(KERNEL_MAKE) olddefconfig; \\\n"
+    "\t}\n"
+    "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) $(if $(findstring uml,$(BOARD)),ARCH=$(ARCH)) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+    "\tgrep '=[ym]' $(LINUX_DIR)/.config | LC_ALL=C sort | $(MKHASH) md5 > $(LINUX_DIR)/.vermagic"
+)
+assert old_block in kd, f"Expected Kernel/Configure/Default block not found in {kd_path}"
+kd_path.write_text(kd.replace(old_block, new_block, 1))
+print("Patched", kd_path)
 PY
 
 # Print any reference to qca-nss-ecm for transparency, then uninstall it so Kconfig cannot force it into the no-NSS image

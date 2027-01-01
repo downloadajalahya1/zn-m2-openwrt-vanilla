@@ -66,6 +66,13 @@ new_block = (
 assert old_block in kd, f"Expected Kernel/Configure/Default block not found in {kd_path}"
 kd_path.write_text(kd.replace(old_block, new_block, 1))
 print("Patched", kd_path)
+
+# 6. Disable unused Qualcomm MSM HDMI/DRM driver (triggers GCC 7.5 -Werror=int-in-bool-context in linux-4.4.60)
+cfg44_path = pathlib.Path("target/linux/ipq60xx/config-4.4")
+cfg44 = cfg44_path.read_text()
+if "CONFIG_DRM_MSM" not in cfg44:
+    cfg44_path.write_text(cfg44.rstrip() + "\n# CONFIG_DRM_MSM is not set\n")
+    print("Disabled CONFIG_DRM_MSM in", cfg44_path)
 PY
 
 # 5. Add first-boot uci-defaults for self-hosted core/kmods feed, compatible user-space feeds, NTP, and vanilla LuCI
