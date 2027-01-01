@@ -60,8 +60,8 @@ new_block = (
     "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
     "\t\t$(KERNEL_MAKE) olddefconfig; \\\n"
     "\t}\n"
-    "\tfind $(LINUX_DIR)/drivers $(LINUX_DIR)/fs $(LINUX_DIR)/net $(LINUX_DIR)/sound -name Makefile -exec sed -i -E 's/(^|[[:space:]])-Werror(=[a-zA-Z0-9_-]+)?/\\1/g' {} +; \\\n"
-    "\tsed -i -E 's/(^|[[:space:]])-Werror(=[a-zA-Z0-9_-]+)?/\\1/g' $(LINUX_DIR)/Makefile\n"
+    "\tfind $(LINUX_DIR)/drivers $(LINUX_DIR)/fs $(LINUX_DIR)/net $(LINUX_DIR)/sound -name Makefile -exec sed -i -E 's/(^|[[:space:]])-Werror([=-][a-zA-Z0-9_-]+)?/\\1/g' {} +; \\\n"
+    "\tsed -i -E 's/(^|[[:space:]])-Werror([=-][a-zA-Z0-9_-]+)?/\\1/g' $(LINUX_DIR)/Makefile\n"
     "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
     "\tgrep '=[ym]' $(LINUX_DIR)/.config | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
 )
