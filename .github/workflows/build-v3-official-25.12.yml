@@ -142,7 +142,7 @@ jobs:
           cp "$OUT"/*zn_m2* /tmp/release-files/
           cd /tmp/release-files
           sha256sum * > sha256sums.txt
-          cat <<EOF > release-notes.md
+          cat <<EOF > /tmp/release-notes.md
           # ZN-M2 OpenWrt Vanilla — V3 (Official OpenWrt 25.12 / apk)
 
           - **Build date:** ${BUILD_DATE} WIB
@@ -153,10 +153,11 @@ jobs:
           - **User-space feeds:** official \`downloads.openwrt.org/releases/25.12-SNAPSHOT\`
           - **Flash warning:** First boot of a ported DTS across kernel 4.4 → 6.12: flash clean (do NOT keep settings) and keep U-Boot recovery ready.
           EOF
-          gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
+          gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
           gh release create "$RELEASE_TAG" * \
+            -R "${{ github.repository }}" \
             --title "ZN-M2 Official OpenWrt 25.12 Vanilla - ${BUILD_DATE}" \
-            --notes-file release-notes.md \
+            --notes-file /tmp/release-notes.md \
             --latest=false
 
       - name: Publish core & kmods APK feed to GitHub Pages

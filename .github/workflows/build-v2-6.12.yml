@@ -142,7 +142,7 @@ jobs:
           cp "$OUT"/*zn_m2* /tmp/release-files/
           cd /tmp/release-files
           sha256sum * > sha256sums.txt
-          cat <<EOF > release-notes.md
+          cat <<EOF > /tmp/release-notes.md
           # ZN-M2 OpenWrt Vanilla — V2 (Kernel 6.12 / apk)
 
           - **Build date:** ${BUILD_DATE} WIB
@@ -152,10 +152,11 @@ jobs:
           - **Self-hosted core/kmods APK feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages/packages.adb\`
           - **Flash warning:** When upgrading from kernel 4.4 to 6.12, flash clean (do NOT keep settings) and have U-Boot recovery ready.
           EOF
-          gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
+          gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
           gh release create "$RELEASE_TAG" * \
+            -R "${{ github.repository }}" \
             --title "ZN-M2 Vanilla V2 (Kernel 6.12 / apk) - ${BUILD_DATE}" \
-            --notes-file release-notes.md \
+            --notes-file /tmp/release-notes.md \
             --latest=true
 
       - name: Publish core & kmods APK feed to GitHub Pages
