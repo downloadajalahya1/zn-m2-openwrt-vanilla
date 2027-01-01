@@ -1,0 +1,192 @@
+name: Build V2 (Kernel 6.12 / apk)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REPO_URL: https://github.com/LiBwrt/openwrt-6.x.git
+  REPO_BRANCH: 25.12-nss
+  FEED_SUBDIR: v2-6.12
+  TARGET_PATH: qualcommax/ipq60xx
+  RELEASE_TAG: v2-6.12-latest
+  TZ: Asia/Jakarta
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h
+
+      - name: Install OpenWrt build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool libyaml-dev libz-dev lld llvm lrzsz mkisofs msmtp nano \
+            ninja-build p7zip p7zip-full patch pkgconf python3 python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo uglifyjs unzip vim wget xmlto \
+            xxd zlib1g-dev zstd
+          sudo apt-get autoremove -y --purge
+          sudo apt-get clean
+          sudo timedatectl set-timezone "$TZ"
+          sudo mkdir -p /workdir
+          sudo chown "$USER:$(id -gn)" /workdir
+
+      - name: Clone source code
+        working-directory: /workdir
+        run: |
+          git clone --depth=1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          ln -sfn /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+
+      - name: Configure and update feeds
+        working-directory: openwrt
+        run: |
+          bash "$GITHUB_WORKSPACE/scripts/v2/diy-part1.sh"
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply vanilla config, DTS RAM patch, and customizations
+        working-directory: openwrt
+        env:
+          GITHUB_PAGES_BASE: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+        run: |
+          cp "$GITHUB_WORKSPACE/config/v2-zn-m2.config" .config
+          bash "$GITHUB_WORKSPACE/scripts/v2/diy-part2.sh"
+          make defconfig
+          echo "=== Verifying excluded packages are NOT =y ==="
+          if grep -E '^CONFIG_PACKAGE_(ath11k-firmware|ipq-wifi|nss-firmware|nss-eip-firmware|kmod-ath11k|kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-crypto|kmod-nss-ifb|kmod-usb|wpad|hostapd|autocore|automount|cpufreq|luci-app-cpufreq|e2fsprogs|f2fs-tools|losetup).*=y$' .config; then
+            echo "ERROR: excluded package is enabled as =y"
+            exit 1
+          fi
+          echo "Excluded package check passed."
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j8
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Compile firmware and all kmods
+        working-directory: openwrt
+        run: |
+          echo "Compiling with $(nproc) threads..."
+          make -j"$(nproc)" IGNORE_ERRORS=m || make -j1 V=s IGNORE_ERRORS=m
+
+      - name: Verify build outputs
+        working-directory: openwrt
+        run: |
+          OUT="bin/targets/${TARGET_PATH}"
+          ls -lh "$OUT"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*zn_m2*factory.ubi')"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*zn_m2*sysupgrade.bin')"
+          test -f "$OUT/packages/packages.adb"
+          echo "=== Checking manifest for unintended WiFi/USB/NSS-drv ==="
+          MANIFEST="$(find "$OUT" -maxdepth 1 -name '*zn_m2*.manifest' | head -n1)"
+          echo "Manifest: $MANIFEST"
+          wc -l "$MANIFEST"
+          if grep -E '^(ath11k-firmware|ipq-wifi|nss-firmware|kmod-ath11k|kmod-qca-nss-drv|kmod-qca-nss-ecm|kmod-qca-nss-crypto|kmod-nss-ifb|kmod-usb|wpad|autocore|automount|luci-app-cpufreq)' "$MANIFEST"; then
+            echo "ERROR: excluded package found in image manifest"
+            exit 1
+          fi
+          echo "Manifest cleanliness check passed."
+          echo "### V2 (Kernel 6.12 / apk) Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Packages in manifest: $(wc -l < "$MANIFEST")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- kmod/core apk count: $(find "$OUT/packages" -name '*.apk' | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Feed URL: \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages/packages.adb\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish firmware to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OUT="openwrt/bin/targets/${TARGET_PATH}"
+          BUILD_DATE="$(date +%Y%m%d-%H%M)"
+          rm -rf /tmp/release-files
+          mkdir -p /tmp/release-files
+          cp "$OUT"/*zn_m2* /tmp/release-files/
+          cd /tmp/release-files
+          sha256sum * > sha256sums.txt
+          cat <<EOF > release-notes.md
+          # ZN-M2 OpenWrt Vanilla — V2 (Kernel 6.12 / apk)
+
+          - **Build date:** ${BUILD_DATE} WIB
+          - **Source:** \`LiBwrt/openwrt-6.x\` (\`25.12-nss\`)
+          - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme, \`wan\`=\`dp5\`, \`lan1\`=\`dp4\`, \`lan2\`=\`dp2\`, \`lan3\`=\`dp1\`
+          - **RAM optimization (DTS):** disabled \`q6_region\` (reclaims ~55 MB), \`q6v5_wcss\`, \`wifi\`, \`usb2\`/\`usb3\`, \`qusb_phy_*\`, \`ssphy_0\`, \`pcie_phy\`, and removed \`ipq6018-nss.dtsi\` (kept \`nss_region\` reserved for IPQ6018 stability)
+          - **Self-hosted core/kmods APK feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages/packages.adb\`
+          - **Flash warning:** When upgrading from kernel 4.4 to 6.12, flash clean (do NOT keep settings) and have U-Boot recovery ready.
+          EOF
+          gh release delete "$RELEASE_TAG" --cleanup-tag -y || true
+          gh release create "$RELEASE_TAG" * \
+            --title "ZN-M2 Vanilla V2 (Kernel 6.12 / apk) - ${BUILD_DATE}" \
+            --notes-file release-notes.md \
+            --latest=true
+
+      - name: Publish core & kmods APK feed to GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          REPO_CLONE="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          OUT="openwrt/bin/targets/${TARGET_PATH}"
+          KEY_PUB="openwrt/public-key.pem"
+
+          for attempt in 1 2 3 4 5; do
+            rm -rf /tmp/gh-pages
+            if git clone --depth=1 -b gh-pages "$REPO_CLONE" /tmp/gh-pages 2>/dev/null; then
+              echo "Cloned gh-pages (attempt $attempt)"
+            else
+              mkdir -p /tmp/gh-pages
+              git -C /tmp/gh-pages init -b gh-pages
+              git -C /tmp/gh-pages remote add origin "$REPO_CLONE"
+            fi
+
+            DEST="/tmp/gh-pages/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages"
+            rm -rf "/tmp/gh-pages/${FEED_SUBDIR}"
+            mkdir -p "$DEST"
+            cp -a "$OUT/packages/." "$DEST/"
+            [ -f "$KEY_PUB" ] && cp "$KEY_PUB" "/tmp/gh-pages/${FEED_SUBDIR}/public-key.pem"
+            touch /tmp/gh-pages/.nojekyll
+            [ -f /tmp/gh-pages/index.html ] || cat <<'HTML' > /tmp/gh-pages/index.html
+          <!DOCTYPE html>
+          <html><head><meta charset="utf-8"><title>ZN-M2 OpenWrt Vanilla Feeds</title></head>
+          <body>
+          <h1>ZN-M2 OpenWrt Vanilla Package Feeds</h1>
+          <ul>
+            <li><a href="v1-4.4/targets/ipq60xx/generic/packages/">V1 (Kernel 4.4 / opkg) core &amp; kmods</a></li>
+            <li><a href="v2-6.12/targets/qualcommax/ipq60xx/packages/">V2 (Kernel 6.12 / apk) core &amp; kmods</a></li>
+          </ul>
+          </body></html>
+          HTML
+
+            git -C /tmp/gh-pages add -A
+            if git -C /tmp/gh-pages diff --cached --quiet; then
+              echo "No feed changes to push."
+              break
+            fi
+            git -C /tmp/gh-pages commit -m "Update ${FEED_SUBDIR} core & kmods feed ($(date +%Y-%m-%d))"
+            if git -C /tmp/gh-pages push origin gh-pages; then
+              echo "Published ${FEED_SUBDIR} to gh-pages."
+              break
+            fi
+            echo "Push failed (attempt $attempt), retrying after backoff..."
+            sleep $((attempt * 5))
+          done
