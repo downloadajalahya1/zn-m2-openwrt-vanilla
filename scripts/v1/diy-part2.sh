@@ -41,6 +41,31 @@ rel = rel_path.read_text()
 rel = re.sub(r"DISTRIB_DESCRIPTION=.*", "DISTRIB_DESCRIPTION='OpenWrt ZN-M2 Vanilla 4.4'", rel)
 rel_path.write_text(rel)
 print("Patched", rel_path)
+
+# 5. Run kernel olddefconfig during Kernel/Configure/Default so CONFIG_ALL_KMODS=y
+#    never aborts silentoldconfig on unset (NEW) symbols like AHCI_IPQ in linux-4.4.60.
+kd_path = pathlib.Path("include/kernel-defaults.mk")
+kd = kd_path.read_text()
+old_block = (
+    "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+    "\t}\n"
+    "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+    "\tgrep '=[ym]' $(LINUX_DIR)/.config.set | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
+)
+new_block = (
+    "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+    "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+    "\t\t$(KERNEL_MAKE) olddefconfig; \\\n"
+    "\t}\n"
+    "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+    "\tgrep '=[ym]' $(LINUX_DIR)/.config | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
+)
+assert old_block in kd, f"Expected Kernel/Configure/Default block not found in {kd_path}"
+kd_path.write_text(kd.replace(old_block, new_block, 1))
+print("Patched", kd_path)
 PY
 
 # 5. Add first-boot uci-defaults for self-hosted core/kmods feed, compatible user-space feeds, NTP, and vanilla LuCI

@@ -72,6 +72,14 @@ jobs:
           fi
           echo "Excluded package check passed."
 
+      - name: Cache downloaded sources
+        uses: actions/cache@v4
+        with:
+          path: /workdir/openwrt/dl
+          key: v1-dl-${{ hashFiles('config/v1-zn-m2.config', 'scripts/v1/**') }}
+          restore-keys: |
+            v1-dl-
+
       - name: Download sources
         working-directory: openwrt
         run: |
