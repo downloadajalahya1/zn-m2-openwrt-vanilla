@@ -168,6 +168,13 @@ jobs:
               assert anchor in txt, f"Anchor missing in {path}"
               if "zn,m2)" not in txt:
                   path.write_text(txt.replace(anchor, "\tqihoo,360v6|\\\n\tzn,m2)\n", 1))
+          # Allow CONFIG_IB=y alongside external toolchain
+          ib_cfg = pathlib.Path("target/imagebuilder/Config.in")
+          ib_txt = ib_cfg.read_text()
+          new_ib, count = re.subn(r"^\tdepends on !EXTERNAL_TOOLCHAIN\n", "", ib_txt, count=1, flags=re.M)
+          assert count == 1, f"Failed to patch {ib_cfg}: {count}"
+          ib_cfg.write_text(new_ib)
+
           print("Target patches applied cleanly.")
           PY
 
