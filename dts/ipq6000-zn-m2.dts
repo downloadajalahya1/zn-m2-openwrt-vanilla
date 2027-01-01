@@ -91,12 +91,8 @@
 	};
 };
 
-/* Reclaim ~55 MB reserved for Q6 WiFi subsystem on 256 MB RAM ZN-M2.
- * nss_region (0x40000000, 16 MB) stays reserved per IPQ6018 stability patch 0135. */
-&q6_region {
-	status = "disabled";
-};
-
+/* Keep q6_region and nss_region reserved for IPQ6000/IPQ6018 boot stability;
+ * disable WiFi/Q6/USB/PCIe drivers so no firmware or buffers are loaded. */
 &q6v5_wcss {
 	status = "disabled";
 };
