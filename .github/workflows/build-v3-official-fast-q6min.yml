@@ -115,12 +115,7 @@ jobs:
         working-directory: openwrt
         run: |
           cp "$GITHUB_WORKSPACE/dts/ipq6000-zn-m2.dts" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
-          cat <<EOF >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
-
-&q6_region {
-	reg = <0x0 0x4ab00000 0x0 ${Q6_SIZE_HEX}>;
-};
-EOF
+          printf '\n&q6_region {\n\treg = <0x0 0x4ab00000 0x0 %s>;\n};\n' "${Q6_SIZE_HEX}" >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
           echo "=== Patched q6_region in ipq6000-zn-m2.dts ==="
           tail -n 6 target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
 
