@@ -111,7 +111,35 @@ jobs:
         working-directory: openwrt
         run: |
           echo "Compiling with $(nproc) threads..."
-          make -j"$(nproc)" IGNORE_ERRORS=m KCFLAGS="-Wno-error" || make -j1 V=s IGNORE_ERRORS=m KCFLAGS="-Wno-error"
+          if ! make -j"$(nproc)" IGNORE_ERRORS=m KCFLAGS="-Wno-error"; then
+            echo "Initial build failed; checking if broken 4.4 kmod packaging caused it..."
+            set -o pipefail
+            for attempt in $(seq 1 30); do
+              if make -j1 V=s package/kernel/linux/compile KCFLAGS="-Wno-error" 2>&1 | tee /tmp/kmod-compile.log; then
+                echo "package/kernel/linux/compile succeeded on attempt $attempt."
+                break
+              fi
+              BAD_KMODS="$(python3 - <<'PY'
+          import pathlib, re
+          log = pathlib.Path("/tmp/kmod-compile.log").read_text(errors="ignore")
+          found = set(re.findall(r"Package (kmod-[a-zA-Z0-9._+-]+) is missing dependencies", log))
+          found.update(re.findall(r"/packages/(kmod-[a-zA-Z0-9._+-]+)_[0-9]", log))
+          print(" ".join(sorted(found)))
+          PY
+              )"
+              if [ -z "$BAD_KMODS" ]; then
+                echo "No failing kmod-* detected; aborting."
+                exit 1
+              fi
+              echo "Disabling broken 4.4 kmods: $BAD_KMODS"
+              for km in $BAD_KMODS; do
+                sed -i "/^CONFIG_PACKAGE_${km}=/d" .config
+                echo "# CONFIG_PACKAGE_${km} is not set" >> .config
+              done
+              make defconfig
+            done
+            make -j"$(nproc)" IGNORE_ERRORS=m KCFLAGS="-Wno-error" || make -j1 V=s IGNORE_ERRORS=m KCFLAGS="-Wno-error"
+          fi
 
       - name: Verify build outputs
         working-directory: openwrt
