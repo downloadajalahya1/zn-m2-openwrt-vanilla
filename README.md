@@ -2,13 +2,14 @@
 
 Build otomatis firmware **polosan** (seperti OpenWrt official + LuCI Bootstrap) untuk **ZN-M2** varian **RAM 256 MB**, **tanpa WiFi**, **tanpa USB**, dan **tanpa NSS offload/firmware** agar RAM tetap lega, lengkap dengan repo **GitHub Pages** berisi seluruh `kmod-*` (`CONFIG_ALL_KMODS=y`) dari kernel yang sama sehingga kompatibel 100%.
 
-## Tiga Varian Build
+## Empat Varian Build
 
-| Varian | Source | Kernel | Package Manager | Workflow | Feed `core` / `kmods` (GitHub Pages) |
+| Varian | Source | Kernel | Package Manager | Workflow | Feed `core` / `kmods` |
 |---|---|---|---|---|---|
-| **V1 (Ringan)** | `openwrt-fork/sdf8057-ipq6000` (`19.07-SNAPSHOT`) | `4.4.60` | `opkg` | `build-v1-4.4.yml` | `/v1-4.4/targets/ipq60xx/generic/packages` |
-| **V2 (Modern / LiBwrt)** | `LiBwrt/openwrt-6.x` (`25.12-nss`) | `6.12` | `apk` | `build-v2-6.12.yml` | `/v2-6.12/targets/qualcommax/ipq60xx/packages/packages.adb` |
-| **V3 (Official OpenWrt)** | `openwrt/openwrt` (`openwrt-25.12` + port DTS `zn_m2`) | `6.12` | `apk` | `build-v3-official-25.12.yml` | `/v3-official-25.12/targets/qualcommax/ipq60xx/packages/packages.adb` |
+| **V1 (Ringan)** | `openwrt-fork/sdf8057-ipq6000` (`19.07-SNAPSHOT`) | `4.4.60` | `opkg` | `build-v1-4.4.yml` | GitHub Pages `/v1-4.4/targets/ipq60xx/generic/packages` |
+| **V2 (Modern / LiBwrt)** | `LiBwrt/openwrt-6.x` (`25.12-nss`) | `6.12` | `apk` | `build-v2-6.12.yml` | GitHub Pages `/v2-6.12/targets/qualcommax/ipq60xx/packages/packages.adb` |
+| **V3 (Official OpenWrt)** | `openwrt/openwrt` (`openwrt-25.12` + port DTS `zn_m2`) | `6.12` | `apk` | `build-v3-official-25.12.yml` | GitHub Pages `/v3-official-25.12/targets/qualcommax/ipq60xx/packages/packages.adb` |
+| **V3 Official Fast** | `openwrt/openwrt` tag `v25.12.7` + prebuilt toolchain/LLVM + `config.buildinfo` | `6.12` | `apk` | `build-v3-official-fast.yml` | Resmi `downloads.openwrt.org/releases/25.12.7` (verifikasi `vermagic` otomatis) |
 
 ## Setelan Bawaan (Persis OpenWrt Official)
 - **IP LAN:** `192.168.1.1`
