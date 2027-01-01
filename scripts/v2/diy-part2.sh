@@ -38,21 +38,11 @@ assert count == 1, f"Failed to patch Device/zn_m2 in {img_path}: matched {count}
 img_path.write_text(new_img)
 print("Patched", img_path)
 
-# 4. Create zn-m2-specific dtsi without ipq6018-nss.dtsi (keeps nss_region reserved per patch 0135 for stability,
-#    keeps dp1/dp2/dp4/dp5, edma, switch, mdio, qpic_nand, smem_region, bootloader, sbl, tz intact)
+# 4. Patch ipq6000-m2.dts to disable Q6 (reclaims 55 MB RAM), WiFi, USB2/USB3, PHYs, and PCIe PHY,
+#    while keeping ipq6000-cmiot.dtsi (including ipq6018-nss.dtsi / nss_dummy_reg / nss_region) intact for LiBwrt kernel stability.
 dts_dir = pathlib.Path("target/linux/qualcommax/files/arch/arm64/boot/dts/qcom")
-cmiot_dtsi = (dts_dir / "ipq6000-cmiot.dtsi").read_text()
-include_line = '#include "ipq6018-nss.dtsi"\n'
-assert include_line in cmiot_dtsi, "Expected ipq6018-nss.dtsi include in ipq6000-cmiot.dtsi"
-zn_dtsi = cmiot_dtsi.replace(include_line, "")
-(dts_dir / "ipq6000-zn-m2.dtsi").write_text(zn_dtsi)
-print("Created", dts_dir / "ipq6000-zn-m2.dtsi")
-
-# 5. Patch ipq6000-m2.dts to disable Q6 (reclaims 55 MB RAM), WiFi, USB2/USB3, PHYs, and PCIe PHY
 m2_dts_path = dts_dir / "ipq6000-m2.dts"
 m2_dts = m2_dts_path.read_text()
-assert '#include "ipq6000-cmiot.dtsi"' in m2_dts, "Expected ipq6000-cmiot.dtsi include in ipq6000-m2.dts"
-m2_dts = m2_dts.replace('#include "ipq6000-cmiot.dtsi"', '#include "ipq6000-zn-m2.dtsi"')
 
 wifi_block_pattern = r"&wifi \{.*?\};\n?"
 disable_block = """&q6_region {
