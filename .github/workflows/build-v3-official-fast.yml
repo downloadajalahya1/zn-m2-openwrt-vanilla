@@ -219,6 +219,8 @@ jobs:
           kept += [
               "CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_zn_m2=y",
               'CONFIG_VERSION_NUMBER="25.12.7"',
+              "CONFIG_IB=y",
+              "# CONFIG_IB_STANDALONE is not set",
           ]
           pathlib.Path(".config").write_text("\n".join(kept) + "\n")
           PY
@@ -270,6 +272,7 @@ jobs:
           ls -lh "$OUT"
           test -n "$(find "$OUT" -maxdepth 1 -name '*zn_m2*factory.ubi')"
           test -n "$(find "$OUT" -maxdepth 1 -name '*zn_m2*sysupgrade.bin')"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*imagebuilder*')"
           MANIFEST="$(find "$OUT" -maxdepth 1 -name '*zn_m2*.manifest' | head -n1)"
           echo "Manifest: $MANIFEST ($(wc -l < "$MANIFEST") packages)"
           if grep -E '^(ath11k-firmware|ipq-wifi|kmod-ath11k|kmod-usb|wpad|hostapd|e2fsprogs|losetup|kmod-fs-ext4)' "$MANIFEST"; then
@@ -301,6 +304,7 @@ jobs:
           rm -rf /tmp/release-files
           mkdir -p /tmp/release-files
           cp "$OUT"/*zn_m2* /tmp/release-files/
+          cp "$OUT"/*imagebuilder* /tmp/release-files/
           cd /tmp/release-files
           sha256sum * > sha256sums.txt
           cat <<EOF > /tmp/release-notes.md
