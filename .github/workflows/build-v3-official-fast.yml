@@ -57,13 +57,13 @@ jobs:
         run: |
           mkdir -p /opt/toolchain
           echo "Downloading ${TOOLCHAIN_FILE}..."
-          curl -fSL -o "$TOOLCHAIN_FILE" "${BASE_URL}/${TOOLCHAIN_FILE}"
+          curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o "$TOOLCHAIN_FILE" "${BASE_URL}/${TOOLCHAIN_FILE}"
           tar --zstd -xf "$TOOLCHAIN_FILE" -C /opt/toolchain --strip-components=2 --wildcards "*/toolchain-aarch64_cortex-a53_gcc-*"
           rm -f "$TOOLCHAIN_FILE"
           ls -la /opt/toolchain/bin | head -n 10
 
           echo "Downloading ${LLVM_FILE}..."
-          curl -fSL -o "$LLVM_FILE" "${BASE_URL}/${LLVM_FILE}"
+          curl -fSL --http1.1 --retry 5 --retry-all-errors --retry-delay 3 -o "$LLVM_FILE" "${BASE_URL}/${LLVM_FILE}"
           tar --zstd -xf "$LLVM_FILE" -C ./openwrt
           rm -f "$LLVM_FILE"
 
