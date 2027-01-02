@@ -227,8 +227,44 @@ jobs:
           src/gz immortalwrt_routing https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/routing
           src/gz immortalwrt_telephony https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/telephony
           FEEDS
-          exit 0
           EOF
+          cat <<'MACSETUP' >> files/etc/uci-defaults/99-rax3000qy-vanilla
+          # Auto-assign unique persistent MACs per unit (use valid 0:ART offset 6, else random 02:xx)
+          . /lib/functions.sh
+          . /lib/functions/system.sh
+          MAC_FILE="/etc/rax3000qy_base_mac"
+          if [ -s "$MAC_FILE" ]; then
+          	BASE_MAC="$(tr 'A-F' 'a-f' < "$MAC_FILE")"
+          else
+          	BASE_MAC="$(mtd_get_mac_binary "0:ART" 6 2>/dev/null | tr 'A-F' 'a-f')"
+          	case "$BASE_MAC" in
+          		""|00:00:00:00:00:00|ff:ff:ff:ff:ff:ff|00:03:7f:*|00:11:22:*|[0-9a-f][13579bdf]:*)
+          			BASE_MAC="02$(hexdump -n 5 -e '5/1 ":%02x"' /dev/urandom)"
+          			;;
+          		??:??:??:??:??:??)
+          			;;
+          		*)
+          			BASE_MAC="02$(hexdump -n 5 -e '5/1 ":%02x"' /dev/urandom)"
+          			;;
+          	esac
+          	echo "$BASE_MAC" > "$MAC_FILE"
+          fi
+          MAC_ETH0="$BASE_MAC"
+          MAC_ETH1="$(macaddr_add "$BASE_MAC" 1)"
+          uci set network.eth0_dev=device
+          uci set network.eth0_dev.name='eth0'
+          uci set network.eth0_dev.macaddr="$MAC_ETH0"
+          uci set network.eth1_dev=device
+          uci set network.eth1_dev.name='eth1'
+          uci set network.eth1_dev.macaddr="$MAC_ETH1"
+          for s in $(uci show network 2>/dev/null | sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+          	if [ "$(uci -q get "network.$s.name")" = "br-lan" ]; then
+          		uci set "network.$s.macaddr=$MAC_ETH1"
+          	fi
+          done
+          uci commit network
+          exit 0
+          MACSETUP
           chmod +x files/etc/uci-defaults/99-rax3000qy-vanilla
 
           make defconfig
@@ -408,6 +444,7 @@ jobs:
           - **Source:** \`kkstone/immortalwrt-ipq50xx\` (\`openwrt-21.02\`, kernel \`5.4-qsdk-11.5.0.5\`)
           - **Headless RAM optimization:** \`q6_mem_regions@4b000000\` shrunk to \`${Q6_SIZE_HEX}\` (node kept present; stock 256M = \`0x03000000\` / 48 MB), disabled \`q6v5_wcss\`, \`wifi0\`, \`wifi1\`, stripped \`ath11k\`/\`wpad\`/NSS/USB/bloatware, kept \`zram-swap\`
           - **Switch / VLAN fix:** Aligned \`uapi/linux/switch.h\` (\`SWITCH_TYPE_EXT=5\`, \`SWITCH_TYPE_NOVAL=6\`) with QSDK \`linux-ipq-5.4\` and rebuilt \`swconfig\` (\`PKG_RELEASE=13\`) using \`-I\$(LINUX_DIR)/user_headers/include\` first so hardware VLAN isolation & tagged trunks work out of the box
+          - **Unique MAC per unit:** First-boot uses valid \`0:ART\` offset \`6\` MAC or generates a persistent random locally-administered MAC (\`02:xx:xx:xx:xx:xx\`) for \`eth0\` and \`eth1\`/\`br-lan\`
           - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme
           - **Self-hosted core/kmods opkg feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`
           - **User-space feeds:** \`downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/\`

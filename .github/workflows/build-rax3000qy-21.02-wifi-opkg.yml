@@ -190,9 +190,85 @@ jobs:
           src/gz immortalwrt_routing https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/routing
           src/gz immortalwrt_telephony https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/telephony
           FEEDS
-          exit 0
           EOF
+          cat <<'MACSETUP' >> files/etc/uci-defaults/99-rax3000qy-vanilla
+          # Auto-assign unique persistent MACs per unit (use valid 0:ART offset 6, else random 02:xx)
+          . /lib/functions.sh
+          . /lib/functions/system.sh
+          MAC_FILE="/etc/rax3000qy_base_mac"
+          if [ -s "$MAC_FILE" ]; then
+          	BASE_MAC="$(tr 'A-F' 'a-f' < "$MAC_FILE")"
+          else
+          	BASE_MAC="$(mtd_get_mac_binary "0:ART" 6 2>/dev/null | tr 'A-F' 'a-f')"
+          	case "$BASE_MAC" in
+          		""|00:00:00:00:00:00|ff:ff:ff:ff:ff:ff|00:03:7f:*|00:11:22:*|[0-9a-f][13579bdf]:*)
+          			BASE_MAC="02$(hexdump -n 5 -e '5/1 ":%02x"' /dev/urandom)"
+          			;;
+          		??:??:??:??:??:??)
+          			;;
+          		*)
+          			BASE_MAC="02$(hexdump -n 5 -e '5/1 ":%02x"' /dev/urandom)"
+          			;;
+          	esac
+          	echo "$BASE_MAC" > "$MAC_FILE"
+          fi
+          MAC_ETH0="$BASE_MAC"
+          MAC_ETH1="$(macaddr_add "$BASE_MAC" 1)"
+          uci set network.eth0_dev=device
+          uci set network.eth0_dev.name='eth0'
+          uci set network.eth0_dev.macaddr="$MAC_ETH0"
+          uci set network.eth1_dev=device
+          uci set network.eth1_dev.name='eth1'
+          uci set network.eth1_dev.macaddr="$MAC_ETH1"
+          for s in $(uci show network 2>/dev/null | sed -n 's/^network\.\([^.=]*\)=device$/\1/p'); do
+          	if [ "$(uci -q get "network.$s.name")" = "br-lan" ]; then
+          		uci set "network.$s.macaddr=$MAC_ETH1"
+          	fi
+          done
+          uci commit network
+          [ -x /etc/init.d/rax3000qy-mac ] && /etc/init.d/rax3000qy-mac enable
+          exit 0
+          MACSETUP
           chmod +x files/etc/uci-defaults/99-rax3000qy-vanilla
+
+          mkdir -p files/etc/init.d
+          cat <<'MACINIT' > files/etc/init.d/rax3000qy-mac
+          #!/bin/sh /etc/rc.common
+
+          START=93
+
+          start() {
+          	[ -s /etc/rax3000qy_base_mac ] || return 0
+          	. /lib/functions.sh
+          	. /lib/functions/system.sh
+          	BASE_MAC="$(tr 'A-F' 'a-f' < /etc/rax3000qy_base_mac)"
+          	MAC_WIFI0="$(macaddr_add "$BASE_MAC" 2)"
+          	MAC_WIFI1="$(macaddr_add "$BASE_MAC" 3)"
+          	i=0
+          	while [ "$i" -lt 10 ] && [ ! -f /etc/config/wireless ]; do
+          		i=$((i + 1))
+          		sleep 2
+          	done
+          	[ -f /etc/config/wireless ] || return 0
+          	CHANGED=0
+          	if uci -q get wireless.default_radio0 >/dev/null 2>&1 && [ -z "$(uci -q get wireless.default_radio0.macaddr)" ]; then
+          		uci set "wireless.default_radio0.macaddr=$MAC_WIFI0"
+          		CHANGED=1
+          	fi
+          	if uci -q get wireless.default_radio1 >/dev/null 2>&1 && [ -z "$(uci -q get wireless.default_radio1.macaddr)" ]; then
+          		uci set "wireless.default_radio1.macaddr=$MAC_WIFI1"
+          		CHANGED=1
+          	fi
+          	if [ "$CHANGED" = "1" ]; then
+          		uci commit wireless
+          		wifi reload >/dev/null 2>&1 || true
+          	fi
+          	if [ -n "$(uci -q get wireless.default_radio0.macaddr)" ] && [ -n "$(uci -q get wireless.default_radio1.macaddr)" ]; then
+          		/etc/init.d/rax3000qy-mac disable >/dev/null 2>&1 || true
+          	fi
+          }
+          MACINIT
+          chmod +x files/etc/init.d/rax3000qy-mac
 
           make defconfig
           echo "=== Verifying target & key symbols ==="
@@ -370,6 +446,7 @@ jobs:
           - **Source:** \`kkstone/immortalwrt-ipq50xx\` (\`openwrt-21.02\`, kernel \`5.4-qsdk-11.5.0.5\`)
           - **WiFi & RAM:** Dual-radio WiFi ON (\`CONFIG_ATH11K_MEM_PROFILE_256M=y\`, \`q6_mem_regions=48 MB\`, \`# CONFIG_ATH11K_NSS_SUPPORT is not set\`, \`wpad-basic-wolfssl\`, \`zram-swap\`), stripped PassWall2/Xray/TTYD/Watchcat/DDNS-Go/Argon/USB
           - **Switch / VLAN fix:** Aligned \`uapi/linux/switch.h\` (\`SWITCH_TYPE_EXT=5\`, \`SWITCH_TYPE_NOVAL=6\`) with QSDK \`linux-ipq-5.4\` and rebuilt \`swconfig\` (\`PKG_RELEASE=13\`) using \`-I\$(LINUX_DIR)/user_headers/include\` first so hardware VLAN isolation & tagged trunks work out of the box
+          - **Unique MAC per unit:** First-boot uses valid \`0:ART\` offset \`6\` MAC or generates a persistent random locally-administered MAC (\`02:xx:xx:xx:xx:xx\`) for \`eth0\`, \`eth1\`/\`br-lan\`, \`default_radio0\`, and \`default_radio1\`
           - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme
           - **Self-hosted core/kmods opkg feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`
           - **User-space feeds:** \`downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/\`
