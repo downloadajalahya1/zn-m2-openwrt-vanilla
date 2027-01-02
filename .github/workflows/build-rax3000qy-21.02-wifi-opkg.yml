@@ -173,6 +173,7 @@ jobs:
           grep -E '^CONFIG_ATH11K_MEM_PROFILE_256M=y$' .config
           grep -E '^CONFIG_KERNEL_SWAP=y$' .config
           grep -E '^CONFIG_ALL_KMODS=y$' .config
+          grep -E '^CONFIG_IB=y$' .config
           grep -E '^CONFIG_PACKAGE_zram-swap=y$' .config
           if grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc)=y$' .config; then
             echo "ERROR: excluded bloatware package enabled as =y"
@@ -258,6 +259,7 @@ jobs:
           ls -lh "$OUT"
           test -n "$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*nand-factory.ubi')"
           test -n "$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*nand-sysupgrade.bin')"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*imagebuilder*.tar.xz')"
           test -f "$OUT/packages/Packages.gz"
           MANIFEST="$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*.manifest' | head -n1)"
           echo "Manifest: $MANIFEST ($(wc -l < "$MANIFEST") packages)"
@@ -271,6 +273,7 @@ jobs:
           echo "### RAX3000QY 21.02 (WiFi ON / opkg) Build Summary" >> "$GITHUB_STEP_SUMMARY"
           echo "- Packages in manifest: $(wc -l < "$MANIFEST")" >> "$GITHUB_STEP_SUMMARY"
           echo "- kmod/core ipk count: $(find "$OUT/packages" -name '*.ipk' | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- ImageBuilder: $(find "$OUT" -maxdepth 1 -name '*imagebuilder*.tar.xz' -exec basename {} \;)" >> "$GITHUB_STEP_SUMMARY"
           echo "- Feed URL: \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish firmware to GitHub Release
@@ -282,6 +285,7 @@ jobs:
           rm -rf /tmp/release-files
           mkdir -p /tmp/release-files
           cp "$OUT"/*cmcc_rax3000q* /tmp/release-files/
+          cp "$OUT"/*imagebuilder*.tar.xz /tmp/release-files/
           cd /tmp/release-files
           sha256sum * > sha256sums.txt
           cat <<EOF > /tmp/release-notes.md
@@ -293,6 +297,7 @@ jobs:
           - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme
           - **Self-hosted core/kmods opkg feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`
           - **User-space feeds:** \`downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/\`
+          - **ImageBuilder:** included (\`*imagebuilder*.tar.xz\`, embeds toolchain + kmods; \`IB_STANDALONE=n\`)
           - **Flash warning:** Flash clean (do NOT keep settings) when switching between QSDK 21.02 and OpenWrt 25.12.
           EOF
           gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
