@@ -1,0 +1,321 @@
+name: Build RAX3000QY (21.02 QSDK 5.4 / WiFi ON / opkg)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    shell: bash -euo pipefail {0}
+
+env:
+  REPO_URL: https://github.com/kkstone/immortalwrt-ipq50xx
+  REPO_BRANCH: openwrt-21.02
+  TARGET_PATH: ipq50xx/arm
+  FEED_SUBDIR: rax3000qy-21.02
+  RELEASE_TAG: rax3000qy-21.02-wifi-opkg-latest
+  TZ: Asia/Jakarta
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /usr/local/share/boost /usr/local/share/powershell \
+                      /usr/local/lib/node_modules /usr/local/share/chromium \
+                      /opt/hostedtoolcache/CodeQL /usr/local/.ghcup /usr/local/graalvm || true
+          sudo apt-get -qq clean || true
+          sudo mkdir -p /workdir && sudo chown "$USER:$GROUPS" /workdir
+          df -h
+
+      - name: Install OpenWrt 21.02 build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo -E apt-get -qq update
+          sudo -E apt-get -qq install -y ack antlr3 asciidoc autoconf automake autopoint \
+            binutils bison build-essential bzip2 ccache clang cmake cpio curl \
+            device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib g++-multilib \
+            git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev \
+            libncurses5-dev libncursesw5 libncursesw5-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool lld llvm lrzsz mkisofs msmtp nano ninja-build p7zip \
+            p7zip-full patch pkgconf python2.7 python3 python3-pip python3-ply \
+            python3-pyelftools qemu-utils re2c rsync scons squashfs-tools subversion swig \
+            texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+          sudo -E apt-get -qq autoremove --purge
+          sudo -E apt-get -qq clean
+          sudo timedatectl set-timezone "$TZ"
+
+      - name: Clone kkstone/immortalwrt-ipq50xx (openwrt-21.02)
+        working-directory: /workdir
+        run: |
+          git clone --depth=1 "$REPO_URL" -b "$REPO_BRANCH" openwrt
+          ln -sfn /workdir/openwrt "$GITHUB_WORKSPACE/openwrt"
+
+      - name: Update and install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply vanilla WiFi-ON low-RAM config and RAX3000QY patches
+        working-directory: openwrt
+        env:
+          GITHUB_PAGES_BASE: "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+        run: |
+          cp "$GITHUB_WORKSPACE/config/rax3000qy-21.02-wifi.config" .config
+
+          python3 - <<'PY'
+          import pathlib, re
+
+          # 1. Strip kmod-qca-nss-drv & qca-nss-fw-ipq50xx-retail from DEFAULT_PACKAGES (saves RAM)
+          mk_path = pathlib.Path("target/linux/ipq50xx/Makefile")
+          mk = mk_path.read_text()
+          mk_new, count = re.subn(
+              r"DEFAULT_PACKAGES \+= \\(?:\n\t.*)+",
+              "DEFAULT_PACKAGES += \\\n\tkmod-gpio-button-hotplug \\\n\tuboot-envtools \\\n\tkmod-qca-nss-dp swconfig \\\n\tkmod-ath11k wpad-basic-wolfssl",
+              mk,
+              count=1,
+          )
+          assert count == 1, f"Failed to patch {mk_path}: {count}"
+          mk_path.write_text(mk_new)
+
+          # 2. Restore nand-sysupgrade.bin and SUPPORTED_DEVICES for cmcc,rax3000q / cmcc,rax3000qy
+          img_path = pathlib.Path("target/linux/ipq50xx/image/Makefile")
+          img = img_path.read_text()
+          pattern = re.compile(r"(define Device/cmcc_rax3000q\b[\s\S]*?)(\n\s*endef)")
+
+          def fix(match):
+              body = match.group(1)
+              body, c = re.subn(
+                  r"^(\s*)IMAGES := nand-factory\.ubi\s*$",
+                  r"\1IMAGES := nand-factory.ubi nand-sysupgrade.bin",
+                  body,
+                  count=1,
+                  flags=re.M,
+              )
+              if not c and "nand-sysupgrade" not in body:
+                  body += "\n  IMAGES := nand-factory.ubi nand-sysupgrade.bin"
+              if "SUPPORTED_DEVICES" not in body:
+                  body += "\n  SUPPORTED_DEVICES := cmcc,rax3000q cmcc,rax3000qy"
+              return body + match.group(2)
+
+          img_new, count = pattern.subn(fix, img, count=1)
+          assert count == 1, f"Failed to patch Device/cmcc_rax3000q in {img_path}"
+          img_path.write_text(img_new)
+          print("Patched target Makefile and image/Makefile cleanly.")
+          PY
+
+          # Minimal vanilla first-boot defaults: English, Bootstrap, global/ID NTP, opkg feeds
+          mkdir -p files/etc/uci-defaults files/etc/opkg
+          cat <<EOF > files/etc/uci-defaults/99-rax3000qy-vanilla
+          #!/bin/sh
+          if uci -q get luci.main >/dev/null 2>&1; then
+          	uci set luci.main.lang='en'
+          	uci set luci.main.mediaurlbase='/luci-static/bootstrap'
+          	uci commit luci
+          fi
+          uci -q delete system.ntp.server
+          uci add_list system.ntp.server='0.openwrt.pool.ntp.org'
+          uci add_list system.ntp.server='1.openwrt.pool.ntp.org'
+          uci add_list system.ntp.server='id.pool.ntp.org'
+          uci add_list system.ntp.server='time.cloudflare.com'
+          uci set system.ntp.enabled='1'
+          uci commit system
+          cat <<'FEEDS' > /etc/opkg/distfeeds.conf
+          src/gz immortalwrt_core ${GITHUB_PAGES_BASE}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages
+          src/gz immortalwrt_base https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/base
+          src/gz immortalwrt_luci https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/luci
+          src/gz immortalwrt_packages https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/packages
+          src/gz immortalwrt_routing https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/routing
+          src/gz immortalwrt_telephony https://downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/telephony
+          FEEDS
+          exit 0
+          EOF
+          chmod +x files/etc/uci-defaults/99-rax3000qy-vanilla
+
+          make defconfig
+          echo "=== Verifying target & key symbols ==="
+          grep -E '^CONFIG_TARGET_ipq50xx_arm_DEVICE_cmcc_rax3000q=y$' .config
+          grep -E '^CONFIG_ATH11K_MEM_PROFILE_256M=y$' .config
+          grep -E '^CONFIG_KERNEL_SWAP=y$' .config
+          grep -E '^CONFIG_ALL_KMODS=y$' .config
+          grep -E '^CONFIG_PACKAGE_zram-swap=y$' .config
+          if grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc).*=y$' .config; then
+            echo "ERROR: excluded bloatware package enabled as =y"
+            exit 1
+          fi
+          grep -E '^CONFIG_PACKAGE_(kmod-qca-nss-drv|qca-nss-fw-ipq50xx-retail)=' .config || true
+          echo "Config check passed."
+
+      - name: Restore downloaded sources cache
+        id: dl-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /workdir/openwrt/dl
+          key: rax3000qy-21.02-dl-${{ hashFiles('config/rax3000qy-21.02-wifi.config', '.github/workflows/build-rax3000qy-21.02-wifi-opkg.yml') }}
+          restore-keys: |
+            rax3000qy-21.02-dl-
+
+      - name: Pre-fetch QSDK 5.4 kernel tarballs (fallback mirror)
+        working-directory: openwrt
+        run: |
+          mkdir -p dl
+          if [ ! -s dl/backports-20210222-5.4-qsdk-11.5.0.5.tar.xz ]; then
+            wget -q --timeout=60 -O dl/backports-20210222-5.4-qsdk-11.5.0.5.tar.xz \
+              "https://www.dropbox.com/scl/fi/9ts30p2csnlb9imaf8k68/backports-20210222-5.4-qsdk-11.5.0.5.tar.xz?rlkey=sntbyfjgg86gu2uoocgb9ggp1&st=7w81hl56&dl=1" || rm -f dl/backports-20210222-5.4-qsdk-11.5.0.5.tar.xz
+          fi
+          if [ ! -s dl/linux-5.4-qsdk-11.5.0.5.tar.xz ]; then
+            wget -q --timeout=60 -O dl/linux-5.4-qsdk-11.5.0.5.tar.xz \
+              "https://www.dropbox.com/scl/fi/gu7ge6jmefn72ttuop1zs/linux-5.4-qsdk-11.5.0.5.tar.xz?rlkey=tdpq0ye35x290frbh7i8uqrm8&st=jjvegqrr&dl=1" || rm -f dl/linux-5.4-qsdk-11.5.0.5.tar.xz
+          fi
+          find dl -size -1024c -exec rm -f {} \; || true
+
+      - name: Download sources
+        working-directory: openwrt
+        run: |
+          make download -j8 || make download -j1 V=s
+          find dl -size -1024c -exec rm -f {} \; || true
+
+      - name: Save downloaded sources cache
+        if: steps.dl-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /workdir/openwrt/dl
+          key: rax3000qy-21.02-dl-${{ hashFiles('config/rax3000qy-21.02-wifi.config', '.github/workflows/build-rax3000qy-21.02-wifi-opkg.yml') }}
+
+      - name: Compile firmware and all kmods
+        working-directory: openwrt
+        run: |
+          echo "Compiling with $(nproc) threads..."
+          if ! make -j"$(nproc)" IGNORE_ERRORS=m; then
+            echo "Initial build failed; checking if broken 5.4 kmod packaging caused it..."
+            set -o pipefail
+            for attempt in $(seq 1 60); do
+              if make -j1 V=s package/kernel/linux/compile 2>&1 | tee /tmp/kmod-compile.log; then
+                echo "package/kernel/linux/compile succeeded on attempt $attempt."
+                break
+              fi
+              BAD_KMODS="$(python3 - <<'PY'
+          import pathlib, re
+          log = pathlib.Path("/tmp/kmod-compile.log").read_text(errors="ignore")
+          found = set(re.findall(r"Package (kmod-[a-zA-Z0-9._+-]+) is missing dependencies", log))
+          found.update(re.findall(r"/packages/(kmod-[a-zA-Z0-9._+-]+)_[0-9]", log))
+          print(" ".join(sorted(found)))
+          PY
+              )"
+              if [ -z "$BAD_KMODS" ]; then
+                echo "No failing kmod-* detected; aborting."
+                exit 1
+              fi
+              echo "Disabling broken 5.4 kmods (attempt $attempt): $BAD_KMODS"
+              for km in $BAD_KMODS; do
+                sed -i "/^CONFIG_PACKAGE_${km}=/d" .config
+                echo "# CONFIG_PACKAGE_${km} is not set" >> .config
+              done
+              make defconfig
+            done
+            make -j"$(nproc)" IGNORE_ERRORS=m || make -j1 V=s IGNORE_ERRORS=m
+          fi
+
+      - name: Verify build outputs
+        working-directory: openwrt
+        run: |
+          OUT="bin/targets/${TARGET_PATH}"
+          ls -lh "$OUT"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*nand-factory.ubi')"
+          test -n "$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*nand-sysupgrade.bin')"
+          test -f "$OUT/packages/Packages.gz"
+          MANIFEST="$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*.manifest' | head -n1)"
+          echo "Manifest: $MANIFEST ($(wc -l < "$MANIFEST") packages)"
+          for req in ath11k-firmware-ipq5018 ath11k-firmware-qcn6122 ipq-wifi-cmcc_rax3000q kmod-ath11k wpad-basic-wolfssl zram-swap; do
+            grep -q "^${req} " "$MANIFEST" || { echo "ERROR: required package $req missing in manifest"; exit 1; }
+          done
+          if grep -E '^(luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc)' "$MANIFEST"; then
+            echo "ERROR: excluded bloatware found in manifest"
+            exit 1
+          fi
+          echo "### RAX3000QY 21.02 (WiFi ON / opkg) Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Packages in manifest: $(wc -l < "$MANIFEST")" >> "$GITHUB_STEP_SUMMARY"
+          echo "- kmod/core ipk count: $(find "$OUT/packages" -name '*.ipk' | wc -l)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Feed URL: \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish firmware to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OUT="openwrt/bin/targets/${TARGET_PATH}"
+          BUILD_DATE="$(date +%Y%m%d-%H%M)"
+          rm -rf /tmp/release-files
+          mkdir -p /tmp/release-files
+          cp "$OUT"/*cmcc_rax3000q* /tmp/release-files/
+          cd /tmp/release-files
+          sha256sum * > sha256sums.txt
+          cat <<EOF > /tmp/release-notes.md
+          # RAX3000Q / RAX3000QY Vanilla — ImmortalWrt 21.02 (QSDK 5.4 / WiFi ON / opkg)
+
+          - **Build date:** ${BUILD_DATE} WIB
+          - **Source:** \`kkstone/immortalwrt-ipq50xx\` (\`openwrt-21.02\`, kernel \`5.4-qsdk-11.5.0.5\`)
+          - **WiFi & RAM:** Dual-radio WiFi ON (\`CONFIG_ATH11K_MEM_PROFILE_256M=y\`, \`q6_mem_regions=48 MB\`, \`# CONFIG_ATH11K_NSS_SUPPORT is not set\`, \`wpad-basic-wolfssl\`, \`zram-swap\`), stripped PassWall2/Xray/TTYD/Watchcat/DDNS-Go/Argon/USB
+          - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme
+          - **Self-hosted core/kmods opkg feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`
+          - **User-space feeds:** \`downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/\`
+          - **Flash warning:** Flash clean (do NOT keep settings) when switching between QSDK 21.02 and OpenWrt 25.12.
+          EOF
+          gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
+          gh release create "$RELEASE_TAG" * \
+            -R "${{ github.repository }}" \
+            --title "RAX3000QY Vanilla 21.02 (WiFi ON / opkg) - ${BUILD_DATE}" \
+            --notes-file /tmp/release-notes.md \
+            --latest=false
+
+      - name: Publish core & kmods opkg feed to GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          REPO_CLONE="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          OUT="openwrt/bin/targets/${TARGET_PATH}"
+          KEY_PUB="openwrt/key-build.pub"
+
+          for attempt in 1 2 3 4 5; do
+            rm -rf /tmp/gh-pages
+            if git clone --depth=1 -b gh-pages "$REPO_CLONE" /tmp/gh-pages 2>/dev/null; then
+              echo "Cloned gh-pages (attempt $attempt)"
+            else
+              mkdir -p /tmp/gh-pages
+              git -C /tmp/gh-pages init -b gh-pages
+              git -C /tmp/gh-pages remote add origin "$REPO_CLONE"
+            fi
+
+            DEST="/tmp/gh-pages/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages"
+            rm -rf "/tmp/gh-pages/${FEED_SUBDIR}"
+            mkdir -p "$DEST"
+            cp -a "$OUT/packages/." "$DEST/"
+            [ -f "$KEY_PUB" ] && cp "$KEY_PUB" "/tmp/gh-pages/${FEED_SUBDIR}/key-build.pub"
+            touch /tmp/gh-pages/.nojekyll
+
+            git -C /tmp/gh-pages add -A
+            if git -C /tmp/gh-pages diff --cached --quiet; then
+              echo "No feed changes to push."
+              break
+            fi
+            git -C /tmp/gh-pages commit -m "Update ${FEED_SUBDIR} core & kmods feed ($(date +%Y-%m-%d))"
+            if git -C /tmp/gh-pages push origin gh-pages; then
+              echo "Published ${FEED_SUBDIR} to gh-pages."
+              break
+            fi
+            echo "Push failed (attempt $attempt), retrying after backoff..."
+            sleep $((attempt * 5))
+          done
