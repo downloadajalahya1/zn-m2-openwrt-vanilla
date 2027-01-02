@@ -115,6 +115,7 @@ jobs:
         working-directory: openwrt
         run: |
           cp "$GITHUB_WORKSPACE/dts/ipq5018-rax3000q.dts" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-rax3000q.dts
+          cp "$GITHUB_WORKSPACE/patches/ipq50xx/999-mtd-spinand-add-dosilicon-ds35m1ga.patch" target/linux/qualcommax/patches-6.12/999-mtd-spinand-add-dosilicon-ds35m1ga.patch
           printf '\n&q6_region {\n\treg = <0x0 0x4b000000 0x0 %s>;\n};\n' "${Q6_SIZE_HEX}" >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-rax3000q.dts
           echo "=== Patched q6_region in ipq5018-rax3000q.dts ==="
           tail -n 6 target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq5018-rax3000q.dts
@@ -263,7 +264,11 @@ jobs:
       - name: Download sources
         working-directory: openwrt
         run: |
-          make download -j8
+          if ! timeout 480 make download -j8; then
+            echo "make download -j8 timed out or failed; cleaning partials and retrying (-j1 V=s)..."
+            find dl -size -1024c -exec rm -f {} \;
+            timeout 300 make download -j1 V=s
+          fi
           find dl -size -1024c -exec rm -f {} \;
 
       - name: Save downloaded sources cache
@@ -328,10 +333,10 @@ jobs:
           - **Build date:** ${BUILD_DATE} WIB
           - **Source:** official \`openwrt/openwrt\` tag \`${OPENWRT_TAG}\` + official \`config.buildinfo\` + prebuilt toolchain & LLVM BPF
           - **Vermagic:** \`${{ steps.vermagic.outputs.vermagic_status }}\`
-          - **Ported DTS:** \`ipq5018-rax3000q.dts\` (headless: shrunk \`q6_region\` to \`${Q6_SIZE_HEX}\`, disabled \`q6v5_wcss\`, \`wifi\`, \`usb2\`/\`usb3\`, \`qusb_phy_*\`, \`ssphy_0\`, \`pcie_phy\`; kept \`nss_region\` reserved per patch 0135)
-          - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme, \`wan\`=\`dp5\`, \`lan1\`=\`dp4\`, \`lan2\`=\`dp2\`, \`lan3\`=\`dp1\`
+          - **Ported DTS:** \`ipq5018-rax3000q.dts\` (headless: shrunk \`q6_region\` at \`0x4b000000\` to \`${Q6_SIZE_HEX}\`, stock \`tz_region\` 4 MB, stock \`nss_region\` 8 MB, backported Dosilicon \`DS35M1GA\` SPI-NAND driver, disabled \`q6v5_wcss\`, \`wifi\`, \`wifi1\`, \`usb\`, \`usbphy0\`)
+          - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme, \`wan\`=\`port@1\`, \`lan1\`=\`port@2\`, \`lan2\`=\`port@4\`, \`lan3\`=\`port@5\` (QCA8337 \`port@6\` SGMII via \`dp2\`)
           - **Package feeds:** official \`downloads.openwrt.org/releases/${OPENWRT_VER}\` (APK)
-          - **Flash warning:** When upgrading from kernel 4.4 to 6.12, flash clean (do NOT keep settings) and keep U-Boot recovery ready.
+          - **Flash warning:** When migrating from QSDK 5.4 (32-bit) to OpenWrt 25.12.7 (64-bit), flash clean via U-Boot recovery (\`*factory.ubi\`, do NOT keep settings).
           EOF
           gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
           gh release create "$RELEASE_TAG" * \
