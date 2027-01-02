@@ -113,7 +113,30 @@ jobs:
           img_new, count = pattern.subn(fix, img, count=1)
           assert count == 1, f"Failed to patch Device/cmcc_rax3000q in {img_path}"
           img_path.write_text(img_new)
-          print("Patched target Makefile and image/Makefile cleanly.")
+
+          # 3. Run olddefconfig in Kernel/Configure/Default so CONFIG_ALL_KMODS=y never aborts syncconfig on (NEW) prompts
+          kd_path = pathlib.Path("include/kernel-defaults.mk")
+          kd = kd_path.read_text()
+          old_kd = (
+              "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+              "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+              "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+              "\t}\n"
+              "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+              "\tgrep '=[ym]' $(LINUX_DIR)/.config.set | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
+          )
+          new_kd = (
+              "\tcmp -s $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev || { \\\n"
+              "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config; \\\n"
+              "\t\tcp $(LINUX_DIR)/.config.set $(LINUX_DIR)/.config.prev; \\\n"
+              "\t\t$(KERNEL_MAKE) olddefconfig; \\\n"
+              "\t}\n"
+              "\t$(_SINGLE) [ -d $(LINUX_DIR)/user_headers ] || $(KERNEL_MAKE) INSTALL_HDR_PATH=$(LINUX_DIR)/user_headers headers_install\n"
+              "\tgrep '=[ym]' $(LINUX_DIR)/.config | LC_ALL=C sort | mkhash md5 > $(LINUX_DIR)/.vermagic"
+          )
+          assert old_kd in kd, f"Expected Kernel/Configure/Default block not found in {kd_path}"
+          kd_path.write_text(kd.replace(old_kd, new_kd, 1))
+          print("Patched target Makefile, image/Makefile, and kernel-defaults.mk cleanly.")
           PY
 
           # Minimal vanilla first-boot defaults: English, Bootstrap, global/ID NTP, opkg feeds
