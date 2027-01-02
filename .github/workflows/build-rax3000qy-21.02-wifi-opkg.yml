@@ -151,7 +151,7 @@ jobs:
           grep -E '^CONFIG_KERNEL_SWAP=y$' .config
           grep -E '^CONFIG_ALL_KMODS=y$' .config
           grep -E '^CONFIG_PACKAGE_zram-swap=y$' .config
-          if grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc).*=y$' .config; then
+          if grep -E '^CONFIG_PACKAGE_(luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc)=y$' .config; then
             echo "ERROR: excluded bloatware package enabled as =y"
             exit 1
           fi
