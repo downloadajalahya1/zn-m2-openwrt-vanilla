@@ -115,7 +115,7 @@ jobs:
         working-directory: openwrt
         run: |
           cp "$GITHUB_WORKSPACE/dts/ipq6000-zn-m2.dts" target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
-          printf '\n&q6_region {\n\treg = <0x0 0x4ab00000 0x0 %s>;\n};\n\n&q6v5_wcss {\n\tstatus = "okay";\n};\n\n&wifi {\n\tstatus = "okay";\n\tqcom,ath11k-fw-memory-mode = <1>;\n\tqcom,ath11k-calibration-variant = "ZN-M2";\n};\n' "${Q6_SIZE_HEX}" >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
+          printf '\n&q6_region {\n\treg = <0x0 0x4ab00000 0x0 %s>;\n};\n\n&q6v5_wcss {\n\tstatus = "okay";\n};\n\n&wifi {\n\tstatus = "okay";\n\tqcom,ath11k-fw-memory-mode = <2>;\n\tqcom,ath11k-calibration-variant = "ZN-M2";\n};\n' "${Q6_SIZE_HEX}" >> target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
           echo "=== Patched WiFi + q6_region in ipq6000-zn-m2.dts ==="
           tail -n 16 target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-zn-m2.dts
 
@@ -349,7 +349,7 @@ jobs:
           - **Build date:** ${BUILD_DATE} WIB
           - **Source:** official \`openwrt/openwrt\` tag \`${OPENWRT_TAG}\` + official \`config.buildinfo\` + prebuilt toolchain & LLVM BPF
           - **Vermagic:** \`${{ steps.vermagic.outputs.vermagic_status }}\`
-          - **Ported DTS:** \`ipq6000-zn-m2.dts\` (WiFi ON minimal RAM: \`ath11k-fw-memory-mode=1\`, \`q6_region=${Q6_SIZE_HEX}\`, \`variant=ZN-M2\` board-2.bin, \`wpad-basic-mbedtls\`, \`zram-swap\`; disabled \`usb2\`/\`usb3\`, \`qusb_phy_*\`, \`ssphy_0\`, \`pcie_phy\`, \`rpm\`; kept \`nss_region\` reserved per patch 0135)
+          - **Ported DTS:** \`ipq6000-zn-m2.dts\` (WiFi ON minimal RAM: \`ath11k-fw-memory-mode=2\`, \`q6_region=${Q6_SIZE_HEX}\`, \`variant=ZN-M2\` board-2.bin, \`wpad-basic-mbedtls\`, \`zram-swap\`; disabled \`usb2\`/\`usb3\`, \`qusb_phy_*\`, \`ssphy_0\`, \`pcie_phy\`, \`rpm\`; kept \`nss_region\` reserved per patch 0135)
           - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme, \`wan\`=\`dp5\`, \`lan1\`=\`dp4\`, \`lan2\`=\`dp2\`, \`lan3\`=\`dp1\`
           - **Package feeds:** official \`downloads.openwrt.org/releases/${OPENWRT_VER}\` (APK)
           - **Flash warning:** When upgrading from kernel 4.4 to 6.12, flash clean (do NOT keep settings) and keep U-Boot recovery ready.
@@ -357,6 +357,6 @@ jobs:
           gh release delete "$RELEASE_TAG" -R "${{ github.repository }}" --cleanup-tag -y || true
           gh release create "$RELEASE_TAG" * \
             -R "${{ github.repository }}" \
-            --title "ZN-M2 Official OpenWrt ${OPENWRT_VER} Fast WiFi-ON (q6=${Q6_SIZE_HEX}) - ${BUILD_DATE}" \
+            --title "ZN-M2 Official OpenWrt ${OPENWRT_VER} Fast WiFi-ON mode2 (q6=${Q6_SIZE_HEX}) - ${BUILD_DATE}" \
             --notes-file /tmp/release-notes.md \
             --latest=false
