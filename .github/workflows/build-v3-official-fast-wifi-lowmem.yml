@@ -277,7 +277,11 @@ jobs:
       - name: Download sources
         working-directory: openwrt
         run: |
-          make download -j8
+          if ! timeout 480 make download -j8; then
+            echo "make download -j8 timed out or failed; cleaning partials and retrying (-j1 V=s)..."
+            find dl -size -1024c -exec rm -f {} \;
+            timeout 300 make download -j1 V=s
+          fi
           find dl -size -1024c -exec rm -f {} \;
 
       - name: Save downloaded sources cache
