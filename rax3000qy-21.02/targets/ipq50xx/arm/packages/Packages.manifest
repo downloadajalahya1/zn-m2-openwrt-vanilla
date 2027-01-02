@@ -7,10 +7,10 @@ License: GPL-2.0
 Section: base
 SourceDateEpoch: 1726611392
 Architecture: arm_cortex-a7_neon-vfpv4
-Installed-Size: 46281
+Installed-Size: 46280
 Filename: base-files_1-r0-e1ea562_arm_cortex-a7_neon-vfpv4.ipk
-Size: 47279
-SHA256sum: 1b0812d0ff7b8de58a092241fa54446291abf181e95d3e708ae4fa9e5f63e66e
+Size: 47280
+SHA256sum: b5d67209a7bd2ffde7d2b5d3860715ab0e2fc83a571c07fd0026313b2d9d4e9b
 Description:  This package contains a base filesystem and system scripts for OpenWrt.
 
 Package: block-mount
@@ -8578,10 +8578,10 @@ SourceName: kmod-qca-nss-drv-netlink
 Section: kernel
 SourceDateEpoch: 1726611392
 Architecture: arm_cortex-a7_neon-vfpv4
-Installed-Size: 32862
+Installed-Size: 32863
 Filename: kmod-qca-nss-drv-netlink_5.4-qsdk-11.5.0.5+NHSS.QSDK.11.5.0.5-2_arm_cortex-a7_neon-vfpv4.ipk
-Size: 33425
-SHA256sum: 508d12ca05be6db17dbb68bcccb2872d71caa1927d4819a62716b1db090aa083
+Size: 33436
+SHA256sum: 23fa3929b3d7b649325698b108759fb6786bf4cb783ea5c9650c29252e507b74
 Description:  NSS NETLINK Manager for QCA NSS driver
 
 Package: kmod-qca-nss-drv-pppoe
@@ -8704,10 +8704,10 @@ SourceName: kmod-qca-nss-drv-wifi-meshmgr
 Section: kernel
 SourceDateEpoch: 1726611392
 Architecture: arm_cortex-a7_neon-vfpv4
-Installed-Size: 10682
+Installed-Size: 10684
 Filename: kmod-qca-nss-drv-wifi-meshmgr_5.4-qsdk-11.5.0.5+NHSS.QSDK.11.5.0.5-2_arm_cortex-a7_neon-vfpv4.ipk
-Size: 11460
-SHA256sum: 73b2341544df4a6880af99d7a8ec05e4a1dd696a1316cee9c5ac5cef2fb1c37b
+Size: 11454
+SHA256sum: 0e5f5329fe2552f75265f3eb4587000d7dfa7405de277be6889496903c54e1b2
 Description:  NSS WiFi-Mesh Manager for QCA NSS driver
 
 Package: kmod-qca-nss-drv
@@ -8810,8 +8810,8 @@ SourceDateEpoch: 1726611392
 Architecture: arm_cortex-a7_neon-vfpv4
 Installed-Size: 184488
 Filename: kmod-qca-ssdk-nohnat_5.4-qsdk-11.5.0.5+NHSS.QSDK.11.5.0.5-1_arm_cortex-a7_neon-vfpv4.ipk
-Size: 182770
-SHA256sum: 725972c87e992625c6bd4d2e01fa78a7e5cbbf139b4657fa730a4e21b2a3f502
+Size: 182772
+SHA256sum: 58f141e7e6607ebdc14ee37332cd1fb8f7016aa309e9c231648d89cb4054efe5
 Description:  Kernel driver for QCA SSDK
 
 Package: kmod-qede
