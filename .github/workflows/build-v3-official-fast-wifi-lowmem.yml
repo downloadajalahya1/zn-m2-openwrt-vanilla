@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       q6_size_hex:
-        description: "q6_region size in hex (default 0x02c00000 = 44 MB, stock 0x03700000 = 55 MB)"
+        description: "q6_region size in hex (default 0x03700000 = 55 MB stock for ath11k)"
         required: false
-        default: "0x02c00000"
+        default: "0x03700000"
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ env:
   TOOLCHAIN_FILE: openwrt-toolchain-25.12.7-qualcommax-ipq60xx_gcc-14.3.0_musl.Linux-x86_64.tar.zst
   LLVM_FILE: llvm-bpf-21.1.6.Linux-x86_64.tar.zst
   RELEASE_TAG: v3-official-fast-wifi-lowmem-latest
-  Q6_SIZE_HEX: ${{ github.event.inputs.q6_size_hex || '0x02c00000' }}
+  Q6_SIZE_HEX: ${{ github.event.inputs.q6_size_hex || '0x03700000' }}
   TZ: Asia/Jakarta
 
 jobs:
