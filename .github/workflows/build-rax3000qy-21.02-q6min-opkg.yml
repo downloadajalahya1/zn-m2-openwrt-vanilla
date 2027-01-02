@@ -169,7 +169,34 @@ jobs:
           )
           assert old_kd in kd, f"Expected Kernel/Configure/Default block not found in {kd_path}"
           kd_path.write_text(kd.replace(old_kd, new_kd, 1))
-          print(f"Patched target Makefile, image/Makefile, DTS (q6={q6_size}), and kernel-defaults.mk cleanly.")
+
+          # 5. Fix swconfig <-> QSDK linux-ipq-5.4 switch.h ABI mismatch (SWITCH_TYPE_EXT=5, SWITCH_TYPE_NOVAL=6)
+          swh_path = pathlib.Path("target/linux/generic/files/include/uapi/linux/switch.h")
+          swh = swh_path.read_text()
+          if "SWITCH_TYPE_EXT" not in swh:
+              old_enum = "\tSWITCH_TYPE_LINK,\n\tSWITCH_TYPE_NOVAL,"
+              new_enum = "\tSWITCH_TYPE_LINK,\n\tSWITCH_TYPE_EXT,\n\tSWITCH_TYPE_NOVAL,"
+              assert old_enum in swh, f"Expected SWITCH_TYPE_LINK/NOVAL not found in {swh_path}"
+              swh_path.write_text(swh.replace(old_enum, new_enum, 1))
+
+          swmk_path = pathlib.Path("package/network/config/swconfig/Makefile")
+          swmk = swmk_path.read_text()
+          old_swmk = (
+              "\t-I$(PKG_BUILD_DIR) \\\n"
+              "\t$(TARGET_CPPFLAGS) \\\n"
+              "\t-I$(LINUX_DIR)/user_headers/include"
+          )
+          new_swmk = (
+              "\t-I$(PKG_BUILD_DIR) \\\n"
+              "\t-I$(LINUX_DIR)/user_headers/include \\\n"
+              "\t$(TARGET_CPPFLAGS)"
+          )
+          assert old_swmk in swmk, f"Expected TARGET_CPPFLAGS block not found in {swmk_path}"
+          swmk = swmk.replace(old_swmk, new_swmk, 1)
+          swmk_new, c_rel = re.subn(r"^PKG_RELEASE:=12$", "PKG_RELEASE:=13", swmk, count=1, flags=re.M)
+          assert c_rel == 1, f"Expected PKG_RELEASE:=12 not found in {swmk_path}"
+          swmk_path.write_text(swmk_new)
+          print(f"Patched target Makefile, image/Makefile, DTS (q6={q6_size}), kernel-defaults.mk, switch.h, and swconfig/Makefile cleanly.")
           PY
 
           echo "=== Patched q6_mem_regions and disabled WiFi tail ==="
@@ -300,12 +327,62 @@ jobs:
           test -f "$OUT/packages/Packages.gz"
           MANIFEST="$(find "$OUT" -maxdepth 1 -name '*cmcc_rax3000q*.manifest' | head -n1)"
           echo "Manifest: $MANIFEST ($(wc -l < "$MANIFEST") packages)"
-          grep -q "^zram-swap " "$MANIFEST" || { echo "ERROR: required package zram-swap missing in manifest"; exit 1; }
+          for req in zram-swap swconfig; do
+            grep -q "^${req} " "$MANIFEST" || { echo "ERROR: required package $req missing in manifest"; exit 1; }
+          done
           if grep -E '^(ath11k-firmware-ipq5018|ath11k-firmware-qcn6122|ipq-wifi-cmcc_rax3000q|kmod-ath11k|wpad-basic-wolfssl|luci-app-passwall|luci-app-passwall2|xray-core|ttyd|watchcat|luci-app-ddns-go|luci-theme-argon|frpc)' "$MANIFEST"; then
             echo "ERROR: excluded WiFi or bloatware found in manifest"
             exit 1
           fi
+          echo "=== Verifying kernel vs swconfig switch.h ABI ==="
+          python3 - <<'PY'
+          import pathlib, re, subprocess
+
+          def parse_enum(path, name):
+              txt = path.read_text()
+              m = re.search(rf"enum\s+{name}\s*\{{([^}}]*)\}}", txt)
+              assert m, f"enum {name} not found in {path}"
+              vals = {}
+              idx = 0
+              for line in m.group(1).splitlines():
+                  line = re.sub(r"/\*.*?\*/|//.*", "", line).strip().rstrip(",")
+                  if not line:
+                      continue
+                  if "=" in line:
+                      k, v = [x.strip() for x in line.split("=", 1)]
+                      idx = int(v, 0)
+                  else:
+                      k = line
+                  vals[k] = idx
+                  idx += 1
+              return vals
+
+          k_headers = sorted(pathlib.Path("build_dir").glob("target-*/linux-ipq50xx_arm/linux-*/include/uapi/linux/switch.h"))
+          u_headers = sorted(pathlib.Path("build_dir").glob("target-*/linux-ipq50xx_arm/linux-*/user_headers/include/linux/switch.h"))
+          g_header = pathlib.Path("target/linux/generic/files/include/uapi/linux/switch.h")
+          t_headers = sorted(pathlib.Path("staging_dir").glob("toolchain-*/include/linux/switch.h"))
+          assert k_headers and u_headers, f"Missing switch.h: k={k_headers}, u={u_headers}"
+          kv = parse_enum(k_headers[0], "switch_val_type")
+          uv = parse_enum(u_headers[0], "switch_val_type")
+          gv = parse_enum(g_header, "switch_val_type")
+          print("kernel:", k_headers[0], kv)
+          print("user_headers:", u_headers[0], uv)
+          print("generic:", g_header, gv)
+          for p in t_headers:
+              print("toolchain:", p, parse_enum(p, "switch_val_type"))
+          assert kv == uv == gv, f"MISMATCH switch_val_type: kernel={kv} user={uv} generic={gv}"
+          assert kv.get("SWITCH_TYPE_EXT") == 5 and kv.get("SWITCH_TYPE_NOVAL") == 6, f"Unexpected enum: {kv}"
+
+          sw_bins = sorted(pathlib.Path("build_dir").glob("target-*/swconfig*/swconfig"))
+          objdumps = sorted(pathlib.Path("staging_dir").glob("toolchain-*/bin/arm-*-objdump"))
+          assert sw_bins and objdumps, f"Missing swconfig/objdump: bins={sw_bins}, objdumps={objdumps}"
+          dis = subprocess.check_output([str(objdumps[0]), "-d", str(sw_bins[0])], text=True)
+          hits = [ln.strip() for ln in dis.splitlines() if re.search(r"\b(subs?|cmp)\s+r\d+,\s*(r\d+,\s*)?#(?:0x)?6\b", ln)]
+          print("swconfig #6 checks:", hits)
+          assert hits, "ERROR: compiled swconfig binary has no #6 (SWITCH_TYPE_NOVAL) comparison!"
+          PY
           echo "### RAX3000QY 21.02 (q6min No-WiFi / opkg + IB) Build Summary" >> "$GITHUB_STEP_SUMMARY"
+          echo "- swconfig ABI fix: \`SWITCH_TYPE_EXT=5\`, \`SWITCH_TYPE_NOVAL=6\` (verified kernel == user_headers == generic & binary)" >> "$GITHUB_STEP_SUMMARY"
           echo "- q6_mem_regions: \`${Q6_SIZE_HEX}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "- Packages in manifest: $(wc -l < "$MANIFEST")" >> "$GITHUB_STEP_SUMMARY"
           echo "- kmod/core ipk count: $(find "$OUT/packages" -name '*.ipk' | wc -l)" >> "$GITHUB_STEP_SUMMARY"
@@ -330,6 +407,7 @@ jobs:
           - **Build date:** ${BUILD_DATE} WIB
           - **Source:** \`kkstone/immortalwrt-ipq50xx\` (\`openwrt-21.02\`, kernel \`5.4-qsdk-11.5.0.5\`)
           - **Headless RAM optimization:** \`q6_mem_regions@4b000000\` shrunk to \`${Q6_SIZE_HEX}\` (node kept present; stock 256M = \`0x03000000\` / 48 MB), disabled \`q6v5_wcss\`, \`wifi0\`, \`wifi1\`, stripped \`ath11k\`/\`wpad\`/NSS/USB/bloatware, kept \`zram-swap\`
+          - **Switch / VLAN fix:** Aligned \`uapi/linux/switch.h\` (\`SWITCH_TYPE_EXT=5\`, \`SWITCH_TYPE_NOVAL=6\`) with QSDK \`linux-ipq-5.4\` and rebuilt \`swconfig\` (\`PKG_RELEASE=13\`) using \`-I\$(LINUX_DIR)/user_headers/include\` first so hardware VLAN isolation & tagged trunks work out of the box
           - **Defaults:** LAN \`192.168.1.1\`, no root password, English, Bootstrap theme
           - **Self-hosted core/kmods opkg feed:** \`https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/${FEED_SUBDIR}/targets/${TARGET_PATH}/packages\`
           - **User-space feeds:** \`downloads.immortalwrt.org/releases/21.02-SNAPSHOT/packages/arm_cortex-a7_neon-vfpv4/\`
